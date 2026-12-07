@@ -22,6 +22,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<Expense> expenses = [];
   MoneyPlanSettings? plan;
+  double mpesaIncome = 0;
   bool loading = true;
   int _loadRequest = 0;
   final currency = NumberFormat.currency(locale: 'en_KE', symbol: 'KSh ');
@@ -35,12 +36,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> load() async {
     final request = ++_loadRequest;
-    final values = await Future.wait<dynamic>(
-        [db.fetchAllExpenses(), db.getMoneyPlanSettings()]);
+    final now = DateTime.now();
+    final month = DateTime(now.year, now.month);
+    final values = await Future.wait<dynamic>([
+      db.fetchAllExpenses(),
+      db.getMoneyPlanSettings(),
+      db.getMonthlyIncomeTotal(month),
+    ]);
     if (!mounted || request != _loadRequest) return;
     setState(() {
       expenses = values[0] as List<Expense>;
       plan = values[1] as MoneyPlanSettings?;
+      mpesaIncome = values[2] as double;
       loading = false;
     });
   }
@@ -175,42 +182,124 @@ class _HomeScreenState extends State<HomeScreen> {
               padding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 12)));
   Widget _snapshot(ColorScheme colors) {
-    final income = plan?.monthlyIncome ?? 0;
+    final income = (plan?.monthlyIncome ?? 0) + mpesaIncome;
     final remaining = income - monthExpenses;
     return Row(children: [
-      _stat('This month', currency.format(monthExpenses), Icons.trending_down,
+      _stat('Total Expenses', currency.format(monthExpenses), Icons.trending_down,
           colors.error),
       const SizedBox(width: 10),
-      _stat(
-          plan == null ? 'Plan status' : 'Available',
-          plan == null ? 'Not set up' : currency.format(remaining),
-          plan == null ? Icons.pending_outlined : Icons.account_balance,
-          colors.tertiary)
+      _incomeStat(income, remaining, colors.tertiary)
     ]);
   }
 
+  Widget _incomeStat(double income, double remaining, Color accent) =>
+      Expanded(
+        child: SizedBox(
+          height: 120,
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        plan == null
+                            ? Icons.pending_outlined
+                            : Icons.account_balance,
+                        color: accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          plan == null ? 'Plan status' : 'Total Income',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    plan == null ? 'Not set up' : currency.format(income),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (plan != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Available ${currency.format(remaining)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
   Widget _stat(String title, String value, IconData icon, Color accent) =>
       Expanded(
+        child: SizedBox(
+          height: 120,
           child: Card(
-              child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(icon, color: accent),
-                        const SizedBox(height: 12),
-                        Text(title,
-                            style: TextStyle(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant)),
-                        const SizedBox(height: 4),
-                        Text(value,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 17, fontWeight: FontWeight.w800))
-                      ]))));
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(icon, color: accent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
   Widget _navigationGrid(ColorScheme colors) =>
       LayoutBuilder(builder: (context, constraints) {
         final wide = constraints.maxWidth > 600;
