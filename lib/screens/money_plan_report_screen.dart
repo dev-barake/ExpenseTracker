@@ -77,7 +77,7 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
     return Scaffold(
         appBar: AppBar(title: const Text('Monthly report')),
         body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
             children: [
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 IconButton(
@@ -97,10 +97,10 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
                     },
                     icon: const Icon(Icons.chevron_right))
               ]),
-              const SizedBox(height: 14),
+              const SizedBox(height: 20),
               Card(
                 child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(20),
                     child: Column(children: [
                       row('Planned monthly income', plan!.monthlyIncome),
                       row('M-Pesa income', mpesaIncome),
@@ -127,23 +127,51 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
   }
 
   Widget row(String label, double value) => Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(label),
-        Text(money.format(value),
-            style: const TextStyle(fontWeight: FontWeight.bold))
-      ]));
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 5,
+              child: Text(label),
+            ),
+            Expanded(
+              flex: 4,
+              child: Text(
+                money.format(value),
+                textAlign: TextAlign.left,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+      );
   Widget reportSaving(MoneyPlanBucket bucket) {
     final target = plan!.allocationFor(bucket);
     final actual = savings
         .where((e) => e.bucket == bucket)
         .fold<double>(0, (s, e) => s + e.amount);
+    final remaining =
+        (target - actual).clamp(0.0, double.infinity).toDouble();
     return Card(
-        child: ListTile(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            title: Text(bucket.label),
-            subtitle: Text(
-                'Target ${money.format(target)} • Actual ${money.format(actual)} • Remaining ${money.format((target - actual).clamp(0, double.infinity))}')));
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              bucket.label,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            row('Target', target),
+            row('Actual contributions', actual),
+            row('Remaining', remaining),
+          ],
+        ),
+      ),
+    );
   }
 }
