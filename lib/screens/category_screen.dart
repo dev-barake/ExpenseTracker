@@ -48,10 +48,9 @@ class CategoryScreen extends StatelessWidget {
           );
           if (!context.mounted) return;
           if (choice == "expense") {
-            await showModalBottomSheet(
+            await showDialog<void>(
               context: context,
-              isScrollControlled: true,
-              builder: (_) => const ExpenseForm(),
+              builder: (_) => const ExpenseForm(dialogPresentation: true),
             );
           } else if (choice == "category") {
             final added = await showAddCategoryDialog(context);
