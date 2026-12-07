@@ -35,30 +35,64 @@ class _MoneyPlanMappingScreenState extends State<MoneyPlanMappingScreen> {
     if (loading)
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return Scaffold(
-        appBar: AppBar(title: const Text('Category mapping')),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text(
-              'Choose which plan bucket each expense category contributes to.',
-              style: TextStyle(color: Colors.grey)),
+      appBar: AppBar(title: const Text('Category mapping')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+        children: [
+          Text(
+            'Choose which plan bucket each expense category contributes to.',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 20),
-          ...db.categories.map((category) => mappingTile(category.title)),
-        ]));
+          ...db.categories.map(
+            (category) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: mappingTile(category.title),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget mappingTile(String category) => Card(
-      child: ListTile(
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          title: Text(category),
-          trailing: DropdownButton<MoneyPlanBucket>(
-              value: mappings[category] ?? MoneyPlanBucket.mustHaves,
-              items: MoneyPlanBucket.values
-                  .map((bucket) => DropdownMenuItem(
-                      value: bucket, child: Text(bucket.label)))
-                  .toList(),
-              onChanged: (value) async {
-                if (value == null) return;
-                await db.saveCategoryMapping(category, value);
-                if (mounted) setState(() => mappings[category] = value);
-              })));
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                category,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<MoneyPlanBucket>(
+                initialValue: mappings[category] ?? MoneyPlanBucket.mustHaves,
+                isExpanded: true,
+                menuMaxHeight: 320,
+                borderRadius: BorderRadius.circular(16),
+                dropdownColor:
+                    Theme.of(context).colorScheme.surfaceContainerHigh,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                decoration: const InputDecoration(labelText: 'Plan bucket'),
+                items: MoneyPlanBucket.values
+                    .map(
+                      (bucket) => DropdownMenuItem(
+                        value: bucket,
+                        child: Text(bucket.label),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) async {
+                  if (value == null) return;
+                  await db.saveCategoryMapping(category, value);
+                  if (mounted) setState(() => mappings[category] = value);
+                },
+              ),
+            ],
+          ),
+        ),
+      );
 }
