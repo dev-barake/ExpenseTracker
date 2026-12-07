@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 
-//thse are the category names and icons for them
+// Default categories and their icons.
 Map<String, IconData> icons = {
-  'Transport': Icons.train,
-  'Essentials': Icons.home,
-  'Food': Icons.local_pizza,
-  'Credit': Icons.phone,
-  'Pool': Icons.sports_soccer,
-  'Other': Icons.miscellaneous_services,
+  'Housing & rent': Icons.home_work,
+  'Groceries': Icons.shopping_cart,
+  'Transportation': Icons.directions_bus,
+  'Utilities': Icons.bolt,
+  'Healthcare': Icons.local_hospital,
+  'Education': Icons.school,
+  'Dining & takeout': Icons.restaurant,
+  'Shopping': Icons.shopping_bag,
+  'Bills & subscriptions': Icons.receipt_long,
+  'Personal care': Icons.spa,
+  'Other expenses': Icons.category,
 };
