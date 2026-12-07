@@ -39,6 +39,6 @@ class Expense {
             ? rawDate
             : DateTime.tryParse('$rawDate') ??
                 DateTime.fromMillisecondsSinceEpoch(0),
-        category: value['category']?.toString() ?? 'Other');
+        category: value['category']?.toString() ?? 'Other expenses');
   }
 }
