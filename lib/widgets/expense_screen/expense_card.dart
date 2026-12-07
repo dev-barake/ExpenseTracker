@@ -5,6 +5,7 @@ import '../../models/expense.dart';
 import '../../models/database_provider.dart';
 import '../../constants/icons.dart';
 import './confirmed_box.dart';
+import '../app_notification.dart';
 
 class ExpenseCard extends StatelessWidget {
   final Expense exp;
@@ -22,13 +23,8 @@ class ExpenseCard extends StatelessWidget {
 
     return Dismissible(
       key: ValueKey(exp.id),
-      confirmDismiss: (_) async {
-        showDialog(
-          context: context,
-          builder: (_) => ConfirmedBox(exp: exp),
-        );
-        return null;
-      },
+      confirmDismiss: (_) => _showDeleteConfirmation(context),
+      onDismissed: (_) => _deleteExpense(context),
       background: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.only(right: 24),
@@ -96,10 +92,40 @@ class ExpenseCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 5),
-                    Icon(
-                      Icons.edit_outlined,
-                      size: 16,
-                      color: scheme.onSurfaceVariant,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Edit expense',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 30,
+                            height: 30,
+                          ),
+                          padding: EdgeInsets.zero,
+                          onPressed: () => showEditExpenseDialog(context, exp),
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete expense',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 30,
+                            height: 30,
+                          ),
+                          padding: EdgeInsets.zero,
+                          onPressed: () => _confirmAndDelete(context),
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            size: 18,
+                            color: scheme.error,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -110,68 +136,188 @@ class ExpenseCard extends StatelessWidget {
       ),
     );
   }
+
+  Future<bool> _showDeleteConfirmation(BuildContext context) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (_) => ConfirmedBox(exp: exp),
+        ) ??
+        false;
+  }
+
+  Future<void> _confirmAndDelete(BuildContext context) async {
+    if (!await _showDeleteConfirmation(context) || !context.mounted) return;
+    await _deleteExpense(context);
+  }
+
+  Future<void> _deleteExpense(BuildContext context) async {
+    try {
+      await context
+          .read<DatabaseProvider>()
+          .deleteExpense(exp.id, exp.category, exp.amount);
+    } catch (error) {
+      if (context.mounted) {
+        showAppNotification(context, 'Could not delete expense: $error');
+      }
+    }
+  }
 }
 
 Future<void> showEditExpenseDialog(
     BuildContext context, Expense expense) async {
+  final provider = context.read<DatabaseProvider>();
+  final savedCategories = await provider.fetchCategories();
+  if (!context.mounted) return;
+
+  final categories = savedCategories.map((category) => category.title).toList();
+  if (!categories.contains(expense.category)) {
+    categories.insert(0, expense.category);
+  }
+
   final title = TextEditingController(text: expense.title);
   final amount = TextEditingController(text: expense.amount.toString());
-  final category = TextEditingController(text: expense.category);
+  String selectedCategory = expense.category;
   DateTime date = expense.date;
-  final updated = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: const Text('Edit expense'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-              controller: title,
-              decoration: const InputDecoration(labelText: 'Description')),
-          TextField(
-              controller: amount,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Amount')),
-          TextField(
-              controller: category,
-              decoration: const InputDecoration(labelText: 'Category')),
-          TextButton.icon(
-              onPressed: () async {
-                final picked = await showDatePicker(
-                    context: context,
-                    initialDate: date,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime.now());
-                if (picked != null) setState(() => date = picked);
-              },
-              icon: const Icon(Icons.calendar_today),
-              label: Text(DateFormat.yMMMd().format(date))),
-        ]),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          ElevatedButton(
-              onPressed: () {
-                final value = double.tryParse(amount.text);
-                if (title.text.trim().isEmpty ||
-                    value == null ||
-                    value <= 0 ||
-                    category.text.trim().isEmpty) return;
-                Navigator.pop(dialogContext, true);
-              },
-              child: const Text('Save')),
-        ],
+  bool? updated;
+  String? updatedTitle;
+  double? updatedAmount;
+  try {
+    updated = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) {
+          final scheme = Theme.of(context).colorScheme;
+          return AlertDialog(
+            title: const Text('Edit expense'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: title,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      prefixIcon: Icon(Icons.edit_note),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: amount,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Amount',
+                      prefixText: 'KSh ',
+                      prefixIcon: Icon(Icons.payments_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    menuMaxHeight: 320,
+                    borderRadius: BorderRadius.circular(16),
+                    dropdownColor: scheme.surfaceContainerHigh,
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                    initialValue: selectedCategory,
+                    decoration: const InputDecoration(labelText: 'Category'),
+                    items: categories
+                        .map(
+                          (category) => DropdownMenuItem(
+                            value: category,
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor: scheme.secondaryContainer,
+                                  child: Icon(
+                                    icons[category] ?? Icons.category_outlined,
+                                    size: 18,
+                                    color: scheme.onSecondaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    category,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(() => selectedCategory = value);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.calendar_today_outlined),
+                      title: const Text('Expense date'),
+                      subtitle: Text(DateFormat.yMMMd().format(date)),
+                      trailing: const Icon(Icons.edit_calendar_outlined),
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: date,
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime.now(),
+                        );
+                        if (picked != null) setState(() => date = picked);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final value = double.tryParse(amount.text);
+                  if (title.text.trim().isEmpty ||
+                      value == null ||
+                      value <= 0 ||
+                      selectedCategory.trim().isEmpty) {
+                    return;
+                  }
+                  Navigator.pop(dialogContext, true);
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
-    ),
-  );
-  if (updated == true && context.mounted) {
+    );
+    if (updated == true) {
+      updatedTitle = title.text.trim();
+      updatedAmount = double.tryParse(amount.text);
+    }
+  } finally {
+    title.dispose();
+    amount.dispose();
+  }
+
+  if (updated == true &&
+      context.mounted &&
+      updatedTitle != null &&
+      updatedAmount != null) {
     await context.read<DatabaseProvider>().updateExpense(
         Expense(
             id: expense.id,
-            title: title.text.trim(),
-            amount: double.parse(amount.text),
+            title: updatedTitle,
+            amount: updatedAmount,
             date: date,
-            category: category.text.trim()),
+            category: selectedCategory),
         refreshCategory: expense.category);
   }
 }
