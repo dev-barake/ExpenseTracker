@@ -511,7 +511,7 @@ class DatabaseProvider with ChangeNotifier {
         });
       } else if (action == 'expense') {
         final expenseCategory = category == null || category.trim().isEmpty
-            ? 'Other'
+            ? 'Other expenses'
             : category.trim();
         final categoryRows = await txn.query(cTable,
             where: 'title = ?', whereArgs: [expenseCategory], limit: 1);
