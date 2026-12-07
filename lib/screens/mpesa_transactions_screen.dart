@@ -8,6 +8,7 @@ import '../services/mpesa_sms_service.dart';
 import '../widgets/app_notification.dart';
 import '../models/mpesa_inbox_transaction.dart';
 import 'category_screen.dart';
+import '../constants/icons.dart';
 
 class MpesaTransactionsScreen extends StatefulWidget {
   const MpesaTransactionsScreen({super.key});
@@ -207,8 +208,12 @@ class _MpesaTransactionsScreenState extends State<MpesaTransactionsScreen>
             padding: const EdgeInsets.all(18),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${transaction.sender} • ${transaction.reference}',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(
+                '${transaction.sender} • ${transaction.reference}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 16),
               Text(
                   'KSh ${transaction.amount.toStringAsFixed(2)} • ${transaction.direction}'),
@@ -216,45 +221,98 @@ class _MpesaTransactionsScreenState extends State<MpesaTransactionsScreen>
               Text(transaction.date.toLocal().toString().split('.').first),
               const SizedBox(height: 18),
               DropdownButtonFormField<String>(
-                  value: action,
-                  decoration: const InputDecoration(
-                      labelText: "How should this be allocated?"),
-                  items: [
-                    if (received)
-                      const DropdownMenuItem(
-                          value: "income", child: Text("Add as income"))
-                    else if (sent)
-                      const DropdownMenuItem(
-                          value: "expense", child: Text("Add as expense"))
-                    else
-                      const DropdownMenuItem(
-                          value: "ignore",
-                          child: Text("Unknown direction — ignore")),
+                initialValue: action,
+                isExpanded: true,
+                menuMaxHeight: 320,
+                borderRadius: BorderRadius.circular(16),
+                dropdownColor:
+                    Theme.of(context).colorScheme.surfaceContainerHigh,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                decoration: const InputDecoration(
+                  labelText: "How should this be allocated?",
+                ),
+                items: [
+                  if (received)
                     const DropdownMenuItem(
-                        value: "ignore", child: Text("Ignore / mark reviewed"))
-                  ],
-                  onChanged: (value) => setState(
-                      () => selectedActions[transaction.reference] = value!)),
+                      value: "income",
+                      child: Text("Add as income"),
+                    ),
+                  if (sent)
+                    const DropdownMenuItem(
+                      value: "expense",
+                      child: Text("Add as expense"),
+                    ),
+                  DropdownMenuItem(
+                    value: "ignore",
+                    child: Text(received || sent
+                        ? "Ignore / mark reviewed"
+                        : "Unknown direction — ignore"),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(
+                        () => selectedActions[transaction.reference] = value);
+                  }
+                },
+              ),
               const SizedBox(height: 14),
               if (action == "expense")
                 Column(
                   children: [
                     DropdownButtonFormField<String>(
-                        value: categoryOptions.contains(
+                        initialValue: categoryOptions.contains(
                                 selectedCategories[transaction.reference])
                             ? selectedCategories[transaction.reference]
                             : (categoryOptions.isNotEmpty
                                 ? categoryOptions.first
                                 : null),
+                        isExpanded: true,
+                        menuMaxHeight: 320,
+                        borderRadius: BorderRadius.circular(16),
+                        dropdownColor:
+                            Theme.of(context).colorScheme.surfaceContainerHigh,
+                        icon: const Icon(Icons.keyboard_arrow_down_rounded),
                         decoration: const InputDecoration(
                             labelText: "Expense category"),
                         items: categoryOptions
                             .map((category) => DropdownMenuItem(
-                                value: category, child: Text(category)))
+                                  value: category,
+                                  child: Row(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 15,
+                                        backgroundColor: Theme.of(context)
+                                            .colorScheme
+                                            .secondaryContainer,
+                                        child: Icon(
+                                          icons[category] ??
+                                              Icons.category_outlined,
+                                          size: 17,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSecondaryContainer,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          category,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ))
                             .toList(),
-                        onChanged: (value) => setState(() =>
-                            selectedCategories[transaction.reference] =
-                                value ?? "Other")),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() =>
+                                selectedCategories[transaction.reference] =
+                                    value);
+                          }
+                        }),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
