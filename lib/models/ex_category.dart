@@ -32,7 +32,7 @@ class ExpenseCategory {
 // for the app to understand the data we need to convert it into Expense Category
 
   factory ExpenseCategory.fromString(Map<String, dynamic> value) {
-    final title = value['title']?.toString() ?? 'Other';
+    final title = value['title']?.toString() ?? 'Other expenses';
     final rawEntries = value['entries'];
     final rawTotal = value['totalAmount'];
     return ExpenseCategory(
