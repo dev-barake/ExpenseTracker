@@ -1,40 +1,35 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../../models/database_provider.dart';
 import '../../models/expense.dart';
 
 class ConfirmedBox extends StatelessWidget {
   const ConfirmedBox({
     super.key,
     required this.exp,
-    //required this.provider,
   });
 
   final Expense exp;
-  //final DatabaseProvider provider;
 
   @override
   Widget build(BuildContext context) {
-    final provider = Provider.of<DatabaseProvider>(context, listen: false);
     return AlertDialog(
-      title: Text('Deleted ${exp.title} ?'),
-      content: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TextButton(
-              onPressed: () {
-                Navigator.of(context).pop(false); //dont delete
-              },
-              child: const Text('Dont\'t Delete')),
-          const SizedBox(width: 5.0),
-          ElevatedButton(
-              onPressed: () {
-                Navigator.of(context).pop(true); //delete
-                provider.deleteExpense(exp.id, exp.category, exp.amount);
-              },
-              child: const Text('Delete')),
-        ],
+      title: const Text('Delete expense?'),
+      content: Text(
+        'Delete "${exp.title}" permanently? This action cannot be undone.',
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Delete'),
+        ),
+      ],
     );
   }
 }
