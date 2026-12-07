@@ -10,6 +10,8 @@ import 'money_plan_report_screen.dart';
 import 'mpesa_transactions_screen.dart';
 import 'savings_goal_editor_screen.dart';
 
+enum _MoneyPlanAction { mappings, report, mpesa, edit }
+
 class MoneyPlanScreen extends StatefulWidget {
   const MoneyPlanScreen({super.key});
   static const name = '/money_plan';
@@ -22,6 +24,7 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
   List<SavingsTransaction> savings = [];
   List<SavingsGoal> goals = [];
   List<Expense> expenses = [];
+  double mpesaIncome = 0;
   Map<String, MoneyPlanBucket> mappings = {};
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
   bool loading = true;
@@ -53,6 +56,7 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
       db.getSavingsGoals(),
       db.fetchAllExpenses(),
       db.getCategoryMappings(),
+      db.getMonthlyIncomeTotal(requestedMonth),
     ]);
     if (!mounted || request != _refreshRequest || month != requestedMonth) {
       return;
@@ -62,6 +66,7 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
       goals = data[1] as List<SavingsGoal>;
       expenses = data[2] as List<Expense>;
       mappings = data[3] as Map<String, MoneyPlanBucket>;
+      mpesaIncome = data[4] as double;
     });
   }
 
@@ -70,7 +75,9 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
     final name = category.toLowerCase();
     if (name.contains('shopping') ||
         name.contains('entertainment') ||
-        name.contains('restaurant')) return MoneyPlanBucket.lifestyle;
+        name.contains('restaurant') ||
+        name.contains('dining') ||
+        name.contains('takeout')) return MoneyPlanBucket.lifestyle;
     return MoneyPlanBucket.mustHaves;
   }
 
@@ -96,21 +103,58 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
         .fold<double>(0, (s, e) => s + e.amount);
     final totalSaved = savings.fold<double>(0, (s, e) => s + e.amount);
     return Scaffold(
-      appBar: AppBar(title: const Text('My Money Plan'), actions: [
-        IconButton(
-            onPressed: () =>
-                Navigator.pushNamed(context, MoneyPlanMappingScreen.name),
-            icon: const Icon(Icons.category)),
-        IconButton(
-            onPressed: () =>
-                Navigator.pushNamed(context, MoneyPlanReportScreen.name),
-            icon: const Icon(Icons.receipt_long)),
-        IconButton(
-            onPressed: () =>
-                Navigator.pushNamed(context, MpesaTransactionsScreen.name),
-            icon: const Icon(Icons.sms)),
-        IconButton(onPressed: editPlan, icon: const Icon(Icons.tune)),
-      ]),
+      appBar: AppBar(
+        title: const Text('My Money Plan'),
+        actions: [
+          PopupMenuButton<_MoneyPlanAction>(
+            tooltip: 'Money plan options',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (action) async {
+              switch (action) {
+                case _MoneyPlanAction.mappings:
+                  await Navigator.pushNamed(
+                      context, MoneyPlanMappingScreen.name);
+                  break;
+                case _MoneyPlanAction.report:
+                  await Navigator.pushNamed(
+                      context, MoneyPlanReportScreen.name);
+                  break;
+                case _MoneyPlanAction.mpesa:
+                  await Navigator.pushNamed(
+                      context, MpesaTransactionsScreen.name);
+                  if (mounted) await refresh();
+                  break;
+                case _MoneyPlanAction.edit:
+                  await editPlan();
+                  break;
+              }
+            },
+            itemBuilder: (context) => [
+              _moneyPlanMenuItem(
+                _MoneyPlanAction.mappings,
+                Icons.category_outlined,
+                'Category mapping',
+              ),
+              _moneyPlanMenuItem(
+                _MoneyPlanAction.report,
+                Icons.receipt_long_outlined,
+                'Monthly report',
+              ),
+              _moneyPlanMenuItem(
+                _MoneyPlanAction.mpesa,
+                Icons.sms_outlined,
+                'M-Pesa messages',
+              ),
+              _moneyPlanMenuItem(
+                _MoneyPlanAction.edit,
+                Icons.tune_rounded,
+                'Edit plan',
+              ),
+            ],
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
           onPressed: addSaving,
           icon: const Icon(Icons.savings),
@@ -131,7 +175,8 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
                     padding: const EdgeInsets.only(top: 14),
                     child: allocation(b))),
                 const SizedBox(height: 6),
-                health(totalExpenses, totalSaved),
+                health(plan!.monthlyIncome + mpesaIncome, totalExpenses,
+                    totalSaved),
                 const SizedBox(height: 22),
                 goalsView(),
                 const SizedBox(height: 80),
@@ -190,20 +235,58 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Income overview',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            line('Monthly income', money.format(plan!.monthlyIncome)),
+            line('Planned monthly income', money.format(plan!.monthlyIncome)),
+            line('M-Pesa income', money.format(mpesaIncome)),
+            line('Total monthly income',
+                money.format(plan!.monthlyIncome + mpesaIncome)),
             line('Total expenses', money.format(expensesTotal)),
             line('Actual savings', money.format(savingsTotal)),
             line(
                 'Unspent balance',
-                money
-                    .format(plan!.monthlyIncome - expensesTotal - savingsTotal))
+                money.format(plan!.monthlyIncome +
+                    mpesaIncome -
+                    expensesTotal -
+                    savingsTotal))
           ])));
+
+  PopupMenuItem<_MoneyPlanAction> _moneyPlanMenuItem(
+    _MoneyPlanAction action,
+    IconData icon,
+    String label,
+  ) {
+    return PopupMenuItem<_MoneyPlanAction>(
+      value: action,
+      height: 52,
+      child: Row(
+        children: [
+          Icon(icon, size: 20),
+          const SizedBox(width: 14),
+          Text(label),
+        ],
+      ),
+    );
+  }
+
   Widget line(String label, String value) => Padding(
       padding: const EdgeInsets.only(top: 7),
-      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(label),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.bold))
-      ]));
+      child: Row(
+        children: [
+          Expanded(
+            flex: 5,
+            child: Text(label),
+          ),
+          Expanded(
+            flex: 4,
+            child: Text(
+              value,
+              textAlign: TextAlign.left,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ));
   Widget monthSelector() =>
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         IconButton(
@@ -249,11 +332,12 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
             ])));
   }
 
-  Widget health(double expensesTotal, double savedTotal) => Card(
-      child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(
-              '${(expensesTotal / plan!.monthlyIncome * 100).toStringAsFixed(1)}% of income spent • ${(savedTotal / plan!.monthlyIncome * 100).toStringAsFixed(1)}% actually saved')));
+  Widget health(double incomeTotal, double expensesTotal, double savedTotal) =>
+      Card(
+          child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                  '${(expensesTotal / incomeTotal * 100).toStringAsFixed(1)}% of income spent • ${(savedTotal / incomeTotal * 100).toStringAsFixed(1)}% actually saved')));
   Widget goalsView() =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
