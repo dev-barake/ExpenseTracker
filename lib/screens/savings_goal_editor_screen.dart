@@ -30,6 +30,14 @@ class _SavingsGoalEditorScreenState extends State<SavingsGoalEditorScreen> {
   }
 
   @override
+  void dispose() {
+    name.dispose();
+    target.dispose();
+    description.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(
           title: Text(
@@ -39,16 +47,32 @@ class _SavingsGoalEditorScreenState extends State<SavingsGoalEditorScreen> {
           children: [
             TextField(
                 controller: name,
-                decoration: const InputDecoration(labelText: 'Goal name')),
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Goal name',
+                  prefixIcon: Icon(Icons.flag_outlined),
+                )),
+            const SizedBox(height: 18),
             TextField(
                 controller: target,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Target amount')),
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Target amount',
+                  prefixText: 'KSh ',
+                  prefixIcon: Icon(Icons.payments_outlined),
+                )),
+            const SizedBox(height: 18),
             TextField(
                 controller: description,
                 maxLines: 3,
-                decoration:
-                    const InputDecoration(labelText: 'Description (optional)')),
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Description (optional)',
+                  alignLabelWithHint: true,
+                  prefixIcon: Icon(Icons.notes_outlined),
+                )),
             const SizedBox(height: 20),
             Card(
                 child: ListTile(
