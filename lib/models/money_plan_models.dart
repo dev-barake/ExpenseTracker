@@ -1,6 +1,6 @@
 enum IncomeFrequency { weekly, biweekly, monthly }
 
-enum MoneyPlanBucket { mustHaves, retirement, emergency, lifestyle }
+enum MoneyPlanBucket { mustHaves, retirement, emergency, lifestyle, health }
 
 extension IncomeFrequencyLabel on IncomeFrequency {
   String get value => name;
@@ -18,10 +18,24 @@ extension IncomeFrequencyLabel on IncomeFrequency {
 extension MoneyPlanBucketLabel on MoneyPlanBucket {
   String get value => name;
   String get label => switch (this) {
-        MoneyPlanBucket.mustHaves => 'Must-haves',
-        MoneyPlanBucket.retirement => 'Retirement savings',
-        MoneyPlanBucket.emergency => 'Emergency savings',
-        MoneyPlanBucket.lifestyle => 'Lifestyle wants',
+        MoneyPlanBucket.mustHaves => 'Essentials & regular',
+        MoneyPlanBucket.retirement => 'Insurance',
+        MoneyPlanBucket.emergency => 'Future reserves',
+        MoneyPlanBucket.lifestyle => 'Lifestyle',
+        MoneyPlanBucket.health => 'Health',
+      };
+
+  String get description => switch (this) {
+        MoneyPlanBucket.mustHaves =>
+          'Core costs that keep daily life running, such as housing, food, transport, utilities and healthcare.',
+        MoneyPlanBucket.retirement =>
+          'Insurance and protection costs, such as health, vehicle, home or other cover.',
+        MoneyPlanBucket.emergency =>
+          'Money set aside for irregular needs, repairs, emergencies and future financial resilience.',
+        MoneyPlanBucket.lifestyle =>
+          'Flexible personal spending, including dining, shopping, entertainment and non-essential activities.',
+        MoneyPlanBucket.health =>
+          'Health-related costs such as treatment, medicine, checkups and medical cover.',
       };
 }
 
@@ -30,12 +44,17 @@ class MoneyPlanSettings {
   final IncomeFrequency frequency;
   final Map<MoneyPlanBucket, double> percentages;
   final String rollover;
+  final Map<String, double> customAllocations;
+  final Map<MoneyPlanBucket, String> allocationLabels;
 
-  const MoneyPlanSettings(
-      {required this.income,
-      required this.frequency,
-      required this.percentages,
-      required this.rollover});
+  const MoneyPlanSettings({
+    required this.income,
+    required this.frequency,
+    required this.percentages,
+    required this.rollover,
+    this.customAllocations = const {},
+    this.allocationLabels = const {},
+  });
 
   double get monthlyIncome => switch (frequency) {
         IncomeFrequency.weekly => income * 52 / 12,
