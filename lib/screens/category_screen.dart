@@ -59,8 +59,8 @@ class CategoryScreen extends StatelessWidget {
             }
           }
         },
-        backgroundColor: const Color.fromARGB(255, 180, 139, 1),
-        foregroundColor: Colors.black,
+        backgroundColor: Theme.of(context).colorScheme.tertiary,
+        foregroundColor: Theme.of(context).colorScheme.onTertiary,
         child: const Icon(Icons.add),
       ),
     );
