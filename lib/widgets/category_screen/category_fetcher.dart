@@ -40,10 +40,14 @@ class _CategoryFetcherState extends State<CategoryFetcher> {
           await provider.saveMpesaPending(transaction);
         }
       }
-      final values = await provider.getPendingMpesaTransactions();
+      final values = (await provider.getPendingMpesaTransactions())
+          .where((transaction) => transaction.isRelevantTransactionMessage)
+          .toList();
       if (mounted) setState(() => pendingTransactions = values);
     } catch (_) {
-      final values = await provider.getPendingMpesaTransactions();
+      final values = (await provider.getPendingMpesaTransactions())
+          .where((transaction) => transaction.isRelevantTransactionMessage)
+          .toList();
       if (mounted) setState(() => pendingTransactions = values);
     }
   }
@@ -166,11 +170,11 @@ class _CategoryFetcherState extends State<CategoryFetcher> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Categories',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: Color.fromARGB(255, 96, 19, 185),
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
                       TextButton.icon(
