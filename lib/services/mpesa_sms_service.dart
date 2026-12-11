@@ -13,9 +13,27 @@ class MpesaSmsService {
     final values =
         await _channel.invokeMethod<List<dynamic>>('getPendingTransactions') ??
             [];
+    return _parseTransactions(values);
+  }
+
+  static Future<List<MpesaPendingTransaction>> history(int months) async {
+    final values = await _channel.invokeMethod<List<dynamic>>(
+          'getHistoricalTransactions',
+          {'months': months},
+        ) ??
+        [];
+    return _parseTransactions(values);
+  }
+
+  static List<MpesaPendingTransaction> _parseTransactions(
+    List<dynamic> values,
+  ) {
     return values
-        .map((value) => MpesaPendingTransaction.fromMap(
-            Map<dynamic, dynamic>.from(value as Map)))
+        .map(
+          (value) => MpesaPendingTransaction.fromMap(
+            Map<dynamic, dynamic>.from(value as Map),
+          ),
+        )
         .toList();
   }
 
