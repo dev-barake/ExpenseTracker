@@ -11,7 +11,8 @@ class MoneyPlanMappingScreen extends StatefulWidget {
 }
 
 class _MoneyPlanMappingScreenState extends State<MoneyPlanMappingScreen> {
-  Map<String, MoneyPlanBucket> mappings = {};
+  Map<String, String> mappings = {};
+  MoneyPlanSettings? allocationPlan;
   bool loading = true;
   DatabaseProvider get db => context.read<DatabaseProvider>();
   @override
@@ -23,9 +24,11 @@ class _MoneyPlanMappingScreenState extends State<MoneyPlanMappingScreen> {
   Future<void> load() async {
     await db.fetchCategories();
     final value = await db.getCategoryMappings();
+    final plan = await db.getMoneyPlanSettings();
     if (mounted)
       setState(() {
         mappings = value;
+        allocationPlan = plan;
         loading = false;
       });
   }
@@ -40,7 +43,7 @@ class _MoneyPlanMappingScreenState extends State<MoneyPlanMappingScreen> {
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
         children: [
           Text(
-            'Choose which plan bucket each expense category contributes to.',
+            'Link each detailed expense category to one broad allocation group. For example, Groceries and Housing & rent can both contribute to Essentials & regular.',
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
@@ -57,33 +60,44 @@ class _MoneyPlanMappingScreenState extends State<MoneyPlanMappingScreen> {
     );
   }
 
+  List<String> get allocationOptions => [
+        ...MoneyPlanBucket.values.map((bucket) => bucket.name),
+        ...?allocationPlan?.customAllocations.keys,
+      ];
+
+  String allocationLabel(String key) {
+    for (final bucket in MoneyPlanBucket.values) {
+      if (bucket.name == key) return bucket.label;
+    }
+    return key;
+  }
+
   Widget mappingTile(String category) => Card(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                category,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
+              Text(category,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 12),
-              DropdownButtonFormField<MoneyPlanBucket>(
-                initialValue: mappings[category] ?? MoneyPlanBucket.mustHaves,
+              DropdownButtonFormField<String>(
+                initialValue: allocationOptions.contains(mappings[category])
+                    ? mappings[category]
+                    : MoneyPlanBucket.mustHaves.name,
                 isExpanded: true,
                 menuMaxHeight: 320,
                 borderRadius: BorderRadius.circular(16),
                 dropdownColor:
                     Theme.of(context).colorScheme.surfaceContainerHigh,
                 icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                decoration: const InputDecoration(labelText: 'Plan bucket'),
-                items: MoneyPlanBucket.values
-                    .map(
-                      (bucket) => DropdownMenuItem(
-                        value: bucket,
-                        child: Text(bucket.label),
-                      ),
-                    )
+                decoration:
+                    const InputDecoration(labelText: 'Broad allocation group'),
+                items: allocationOptions
+                    .map((key) => DropdownMenuItem<String>(
+                          value: key,
+                          child: Text(allocationLabel(key)),
+                        ))
                     .toList(),
                 onChanged: (value) async {
                   if (value == null) return;
