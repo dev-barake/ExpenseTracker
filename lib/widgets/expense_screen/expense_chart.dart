@@ -20,7 +20,6 @@ class ExpenseChart extends StatefulWidget {
 }
 
 class _ExpenseChartState extends State<ExpenseChart> {
-  static const _accentColor = Color(0xff00c2d7);
   static final _currencyFormat = NumberFormat.currency(
     locale: 'en_IN',
     symbol: 'Ksh ',
@@ -435,6 +434,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
     FlTitlesData titles,
     ColorScheme scheme,
   ) {
+    final accentColor = scheme.secondary;
     return BarChartData(
       minY: 0,
       maxY: chartMax,
@@ -452,8 +452,8 @@ class _ExpenseChartState extends State<ExpenseChart> {
             return BarTooltipItem(
               '${_tooltipPeriodLabel(group.x)}\n'
               '${_currencyFormat.format(rod.toY)}',
-              const TextStyle(
-                color: Colors.white,
+              TextStyle(
+                color: scheme.onSecondary,
                 fontWeight: FontWeight.w700,
               ),
             );
@@ -468,7 +468,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
               toY: entry.value,
               width: _barWidth,
               borderRadius: BorderRadius.circular(6),
-              color: _accentColor,
+              color: accentColor,
               backDrawRodData: BackgroundBarChartRodData(
                 show: true,
                 toY: chartMax,
@@ -487,6 +487,7 @@ class _ExpenseChartState extends State<ExpenseChart> {
     FlTitlesData titles,
     ColorScheme scheme,
   ) {
+    final accentColor = scheme.secondary;
     return LineChartData(
       minX: 0,
       maxX: (amounts.length - 1).toDouble(),
@@ -505,8 +506,8 @@ class _ExpenseChartState extends State<ExpenseChart> {
             return LineTooltipItem(
               '${_tooltipPeriodLabel(spot.x.toInt())}\n'
               '${_currencyFormat.format(spot.y)}',
-              const TextStyle(
-                color: Colors.white,
+              TextStyle(
+                color: scheme.onSecondary,
                 fontWeight: FontWeight.w700,
               ),
             );
@@ -521,12 +522,12 @@ class _ExpenseChartState extends State<ExpenseChart> {
           isCurved: true,
           curveSmoothness: 0.25,
           preventCurveOverShooting: true,
-          color: _accentColor,
+          color: accentColor,
           barWidth: 3,
           dotData: const FlDotData(show: true),
           belowBarData: BarAreaData(
             show: true,
-            color: _accentColor.withValues(alpha: .12),
+            color: accentColor.withValues(alpha: .12),
           ),
         ),
       ],
