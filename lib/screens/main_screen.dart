@@ -11,7 +11,7 @@ class MainScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text('Parrot Code'), centerTitle: true),
-      backgroundColor: const Color.fromARGB(255, 1, 127, 108),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -23,8 +23,8 @@ class MainScreen extends StatelessWidget {
         children: [
           TextButton(
             style: TextButton.styleFrom(
-              backgroundColor: const Color.fromARGB(255, 1, 125, 167),
-              foregroundColor: const Color.fromARGB(255, 0, 255, 119),
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
             ),
             onPressed: () {
               showExpenseDialogBox(context);
@@ -33,8 +33,9 @@ class MainScreen extends StatelessWidget {
           ),
           TextButton(
             style: TextButton.styleFrom(
-              backgroundColor: Colors.black87,
-              foregroundColor: Colors.orange,
+              backgroundColor:
+                  Theme.of(context).colorScheme.surfaceContainerHigh,
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
             ),
             onPressed: () {
               showCategoryDialogBox(context);
