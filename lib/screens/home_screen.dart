@@ -143,17 +143,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _hero(ColorScheme colors) => Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [
-            colors.primary,
-            Color.alphaBlend(colors.secondary.withAlpha(120), colors.primary)
-          ], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(28)),
+          color: colors.primary, borderRadius: BorderRadius.circular(28)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Icon(Icons.insights, color: Colors.white, size: 30),
+        Icon(Icons.insights, color: colors.onPrimary, size: 30),
         const SizedBox(height: 16),
-        const Text('Track spending.\nBuild wealth.',
+        Text('Track spending.\nBuild wealth.',
             style: TextStyle(
-                color: Colors.white,
+                color: colors.onPrimary,
                 fontSize: 30,
                 height: 1.08,
                 fontWeight: FontWeight.w900)),
@@ -161,7 +157,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Text(
             'One calm view for daily expenses, M-Pesa activity, budgets, savings and goals.',
             style: TextStyle(
-                color: Colors.white.withAlpha(220),
+                color: colors.onPrimary.withAlpha(220),
                 fontSize: 15,
                 height: 1.35)),
         const SizedBox(height: 20),
@@ -177,26 +173,28 @@ class _HomeScreenState extends State<HomeScreen> {
           icon: Icon(icon, size: 18),
           label: Text(label),
           style: FilledButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: const Color(0xff4336a3),
+              backgroundColor: Theme.of(context).colorScheme.onPrimary,
+              foregroundColor: Theme.of(context).colorScheme.primary,
               padding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 12)));
   Widget _snapshot(ColorScheme colors) {
     final income = (plan?.monthlyIncome ?? 0) + mpesaIncome;
     final remaining = income - monthExpenses;
     return Row(children: [
-      _stat('Total Expenses', currency.format(monthExpenses), Icons.trending_down,
-          colors.error),
+      _stat('Total Expenses', currency.format(monthExpenses),
+          Icons.trending_down, colors.error),
       const SizedBox(width: 10),
       _incomeStat(income, remaining, colors.tertiary)
     ]);
   }
 
-  Widget _incomeStat(double income, double remaining, Color accent) =>
-      Expanded(
+  Widget _incomeStat(double income, double remaining, Color accent) => Expanded(
         child: SizedBox(
           height: 120,
           child: Card(
+            color: accent.withAlpha(
+              Theme.of(context).brightness == Brightness.dark ? 38 : 24,
+            ),
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Column(
@@ -260,6 +258,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: SizedBox(
           height: 120,
           child: Card(
+            color: accent.withAlpha(
+              Theme.of(context).brightness == Brightness.dark ? 38 : 24,
+            ),
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Column(
@@ -320,7 +321,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'My Money Plan',
               'Allocate income and measure progress',
               Icons.account_balance_wallet,
-              colors.tertiary,
+              colors.secondary,
               () => open(MoneyPlanScreen.name)),
           _navCard(
               width,
@@ -328,7 +329,7 @@ class _HomeScreenState extends State<HomeScreen> {
               'M-Pesa inbox',
               'Review and classify new SMS transactions',
               Icons.sms,
-              colors.secondary,
+              colors.tertiary,
               () => open(MpesaTransactionsScreen.name)),
           _navCard(
               width,
@@ -336,7 +337,9 @@ class _HomeScreenState extends State<HomeScreen> {
               'Reports',
               'Compare monthly spending and savings',
               Icons.bar_chart_rounded,
-              colors.primaryContainer,
+              Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xffb2e66f)
+                  : const Color(0xff4d8f18),
               () => open(MoneyPlanReportScreen.name)),
           _navCard(
               width,
@@ -344,7 +347,9 @@ class _HomeScreenState extends State<HomeScreen> {
               'All transactions',
               'Search every recorded expense',
               Icons.search,
-              colors.surfaceContainerHighest,
+              Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xffb9a9ff)
+                  : const Color(0xff6d54c7),
               () => open(AllExpenses.name))
         ]);
       });
