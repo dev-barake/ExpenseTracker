@@ -22,10 +22,11 @@ class MoneyPlanScreen extends StatefulWidget {
 class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
   MoneyPlanSettings? plan;
   List<SavingsTransaction> savings = [];
+  double get totalMonthlyIncome => (plan?.monthlyIncome ?? 0) + mpesaIncome;
   List<SavingsGoal> goals = [];
   List<Expense> expenses = [];
   double mpesaIncome = 0;
-  Map<String, MoneyPlanBucket> mappings = {};
+  Map<String, String> mappings = {};
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
   bool loading = true;
   int _refreshRequest = 0;
@@ -65,20 +66,36 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
       savings = data[0] as List<SavingsTransaction>;
       goals = data[1] as List<SavingsGoal>;
       expenses = data[2] as List<Expense>;
-      mappings = data[3] as Map<String, MoneyPlanBucket>;
+      mappings = data[3] as Map<String, String>;
       mpesaIncome = data[4] as double;
     });
   }
 
   MoneyPlanBucket bucket(String category) {
-    if (mappings[category] != null) return mappings[category]!;
+    final mapped = mappings[category];
     final name = category.toLowerCase();
+    for (final value in MoneyPlanBucket.values) {
+      if (mapped == value.name) return value;
+    }
     if (name.contains('shopping') ||
         name.contains('entertainment') ||
         name.contains('restaurant') ||
         name.contains('dining') ||
-        name.contains('takeout')) return MoneyPlanBucket.lifestyle;
+        name.contains('takeout') ||
+        name.contains('personal care')) return MoneyPlanBucket.lifestyle;
+    if (name.contains('insurance') || name.contains('cover')) {
+      return MoneyPlanBucket.retirement;
+    }
     return MoneyPlanBucket.mustHaves;
+  }
+
+  String allocationForCategory(String category) {
+    final mapped = mappings[category];
+    final isStandard =
+        MoneyPlanBucket.values.any((value) => value.name == mapped);
+    final isCustom =
+        mapped != null && plan?.customAllocations.containsKey(mapped) == true;
+    return (isStandard || isCustom) ? mapped! : bucket(category).name;
   }
 
   double spent(MoneyPlanBucket b) => expenses
@@ -174,6 +191,9 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
                 ...MoneyPlanBucket.values.map((b) => Padding(
                     padding: const EdgeInsets.only(top: 14),
                     child: allocation(b))),
+                ...plan!.customAllocations.entries.map((entry) => Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: customAllocation(entry.key, entry.value))),
                 const SizedBox(height: 6),
                 health(plan!.monthlyIncome + mpesaIncome, totalExpenses,
                     totalSaved),
@@ -199,7 +219,7 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
                             fontSize: 24, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
                     const Text(
-                        "Set your take-home income and choose how much goes to essentials, retirement, emergency savings, and lifestyle spending."),
+                        "Set your take-home income and divide it between broad money groups. Your detailed expense categories will be linked to these groups so you can see what was spent and what remains."),
                     const SizedBox(height: 20),
                     SizedBox(
                         width: double.infinity,
@@ -220,9 +240,9 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.bold)),
                     SizedBox(height: 10),
-                    Text("• Spending progress for must-haves and lifestyle"),
-                    Text("• Actual retirement and emergency contributions"),
-                    Text("• Remaining budget and savings targets"),
+                    Text("• Spending progress by broad allocation group"),
+                    Text("• Protection and future-reserve contributions"),
+                    Text("• Remaining allocation balances"),
                     Text("• Savings goal progress and monthly reports"),
                   ]))),
     ]);
@@ -235,18 +255,13 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Income overview',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            line('Planned monthly income', money.format(plan!.monthlyIncome)),
+            line('Planned base income', money.format(plan!.monthlyIncome)),
             line('M-Pesa income', money.format(mpesaIncome)),
-            line('Total monthly income',
-                money.format(plan!.monthlyIncome + mpesaIncome)),
+            line('Monthly income', money.format(totalMonthlyIncome)),
             line('Total expenses', money.format(expensesTotal)),
             line('Actual savings', money.format(savingsTotal)),
-            line(
-                'Unspent balance',
-                money.format(plan!.monthlyIncome +
-                    mpesaIncome -
-                    expensesTotal -
-                    savingsTotal))
+            line('Unspent balance',
+                money.format(totalMonthlyIncome - expensesTotal - savingsTotal))
           ])));
 
   PopupMenuItem<_MoneyPlanAction> _moneyPlanMenuItem(
@@ -307,12 +322,22 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
             icon: const Icon(Icons.chevron_right))
       ]);
   Widget allocation(MoneyPlanBucket b) {
-    final target = plan!.allocationFor(b);
-    final saving =
-        b == MoneyPlanBucket.retirement || b == MoneyPlanBucket.emergency;
+    final target = totalMonthlyIncome * (plan!.percentages[b] ?? 0) / 100;
+    final saving = b == MoneyPlanBucket.emergency;
     final actual = saving ? saved(b) : spent(b);
     final remaining = (target - actual).clamp(0, double.infinity);
+    final scheme = Theme.of(context).colorScheme;
+    final accent = switch (b) {
+      MoneyPlanBucket.mustHaves => scheme.primary,
+      MoneyPlanBucket.retirement => scheme.secondary,
+      MoneyPlanBucket.emergency => scheme.tertiary,
+      MoneyPlanBucket.lifestyle => const Color(0xff77b82a),
+      MoneyPlanBucket.health => const Color(0xffe07a5f),
+    };
     return Card(
+        color: accent.withAlpha(
+          Theme.of(context).brightness == Brightness.dark ? 34 : 20,
+        ),
         child: Padding(
             padding: const EdgeInsets.all(18),
             child:
@@ -326,10 +351,44 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
               LinearProgressIndicator(
                   value: target == 0 ? 0 : (actual / target).clamp(0.0, 1.0)),
               const SizedBox(height: 6),
+              Text(
+                b.description,
+                style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 6),
               Text(saving
                   ? '${money.format(actual)} contributed • ${money.format(remaining)} target remaining'
                   : '${money.format(actual)} spent • ${money.format(remaining)} remaining')
             ])));
+  }
+
+  Widget customAllocation(String name, double percentage) {
+    final target = totalMonthlyIncome * percentage / 100;
+    final actual = expenses
+        .where((e) =>
+            e.date.year == month.year &&
+            e.date.month == month.month &&
+            allocationForCategory(e.category) == name)
+        .fold<double>(0, (sum, e) => sum + e.amount);
+    final remaining = (target - actual).clamp(0, double.infinity);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Expanded(
+                child: Text(name,
+                    style: const TextStyle(fontWeight: FontWeight.w600))),
+            Text('${percentage.toStringAsFixed(0)}%  ${money.format(target)}'),
+          ]),
+          const SizedBox(height: 8),
+          Text(
+              '${money.format(actual)} spent • ${money.format(remaining)} remaining'),
+        ]),
+      ),
+    );
   }
 
   Widget health(double incomeTotal, double expensesTotal, double savedTotal) =>
@@ -372,92 +431,261 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
 
   Future<void> editPlan() async {
     final income = TextEditingController(text: plan?.income.toString() ?? '');
-    final percentages = {
-      for (final b in MoneyPlanBucket.values)
-        b: plan?.percentages[b] ?? DatabaseProvider.defaultPercentages[b]!
+    final fixedBuckets = MoneyPlanBucket.values;
+    final values = <String, double>{
+      for (final bucket in fixedBuckets)
+        bucket.label: plan?.percentages[bucket] ??
+            DatabaseProvider.defaultPercentages[bucket]!,
+      ...?plan?.customAllocations,
     };
-    final percentageControllers = {
-      for (final b in MoneyPlanBucket.values)
-        b: TextEditingController(text: percentages[b]!.toStringAsFixed(0))
-    };
+    final newAllocation = TextEditingController();
     var frequency = plan?.frequency ?? IncomeFrequency.monthly;
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-                title: const Text('Income and allocation'),
-                content: SingleChildScrollView(
-                    child: Column(children: [
-                  TextField(
-                      controller: income,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Take-home income per pay period')),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<IncomeFrequency>(
-                      value: frequency,
-                      items: IncomeFrequency.values
-                          .map((f) =>
-                              DropdownMenuItem(value: f, child: Text(f.label)))
-                          .toList(),
-                      onChanged: (v) => frequency = v!),
-                  const SizedBox(height: 16),
-                  ...MoneyPlanBucket.values.map((b) => Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: TextField(
-                          key: ValueKey(b),
-                          keyboardType: TextInputType.number,
-                          controller: percentageControllers[b]!,
-                          decoration:
-                              InputDecoration(labelText: "${b.label} %"),
-                          onChanged: (v) =>
-                              percentages[b] = double.tryParse(v) ?? -1)))
-                ])),
-                actions: [
-                  TextButton(
-                      onPressed: () {
-                        for (final b in MoneyPlanBucket.values) {
-                          percentages[b] =
-                              DatabaseProvider.defaultPercentages[b]!;
-                          percentageControllers[b]!.text =
-                              percentages[b]!.toStringAsFixed(0);
-                        }
-                      },
-                      child: const Text("Restore default")),
-                  ElevatedButton(
-                      onPressed: () {
-                        final incomeValue = double.tryParse(income.text.trim());
-                        if (incomeValue == null ||
-                            !incomeValue.isFinite ||
-                            incomeValue <= 0) {
-                          showAppNotification(c,
-                              "Enter a valid take-home income before saving.");
-                          return;
-                        }
-                        if (percentages.values
-                            .any((value) => !value.isFinite || value < 0)) {
-                          showAppNotification(
-                              c, "Each allocation must be zero or greater.");
-                          return;
-                        }
-                        if ((percentages.values
-                                        .fold<double>(0, (a, b) => a + b) -
-                                    100)
-                                .abs() >
-                            .001) {
-                          showAppNotification(
-                              c, "Allocations must total 100%.");
-                          return;
-                        }
-                        Navigator.pop(c, true);
-                      },
-                      child: const Text("Save"))
-                ]));
-    if (ok == true) {
+
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (pageContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final total =
+                values.values.fold<double>(0, (sum, value) => sum + value);
+            final valid =
+                values.values.every((value) => value.isFinite && value >= 0) &&
+                    (total - 100).abs() < .001;
+            final customNames = values.keys
+                .where((name) =>
+                    !fixedBuckets.any((bucket) => bucket.label == name))
+                .toList();
+
+            Widget allocationField(String name, {required bool custom}) {
+              final percentage = (values[name] ?? 0).clamp(0.0, 100.0);
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                          Text('${percentage.toStringAsFixed(0)}%'),
+                          if (custom)
+                            IconButton(
+                              tooltip: 'Remove allocation',
+                              onPressed: () =>
+                                  setDialogState(() => values.remove(name)),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                        ],
+                      ),
+                      if (!custom) ...[
+                        Text(
+                          fixedBuckets
+                              .firstWhere((bucket) => bucket.label == name)
+                              .description,
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant),
+                        ),
+                      ],
+                      Slider(
+                        value: percentage.toDouble(),
+                        min: 0,
+                        max: 100,
+                        divisions: 100,
+                        label: '${percentage.toStringAsFixed(0)}%',
+                        onChanged: (value) =>
+                            setDialogState(() => values[name] = value),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            return Scaffold(
+              appBar: AppBar(
+                  title: Text(
+                      plan == null ? 'Add money plan' : 'Edit money plan')),
+              body: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: income,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Take-home income per pay period',
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<IncomeFrequency>(
+                        initialValue: frequency,
+                        isDense: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Pay frequency',
+                          isDense: true,
+                        ),
+                        items: IncomeFrequency.values
+                            .map((value) => DropdownMenuItem(
+                                  value: value,
+                                  child: Text(value.label),
+                                ))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null)
+                            setDialogState(() => frequency = value);
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      const Text('Standard allocations',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 18)),
+                      const SizedBox(height: 4),
+                      Text(
+                        'These built-in groups organize your detailed expense categories.',
+                        style: TextStyle(
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 12),
+                      ...fixedBuckets.map((bucket) =>
+                          allocationField(bucket.label, custom: false)),
+                      if (customNames.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        const Text('Your allocations',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 18)),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Add your own allocation groups for categories that need separate tracking.',
+                          style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 12),
+                        ...customNames
+                            .map((name) => allocationField(name, custom: true)),
+                      ],
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: newAllocation,
+                              decoration: const InputDecoration(
+                                labelText: 'New custom allocation',
+                                hintText: 'e.g. Giving or Education fund',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Add custom allocation',
+                            onPressed: () {
+                              final name = newAllocation.text.trim();
+                              if (name.isEmpty ||
+                                  values.keys.any((item) =>
+                                      item.toLowerCase() ==
+                                      name.toLowerCase())) {
+                                showAppNotification(
+                                    pageContext,
+                                    name.isEmpty
+                                        ? 'Enter an allocation name.'
+                                        : 'That allocation already exists.');
+                                return;
+                              }
+                              setDialogState(() {
+                                values[name] = 0;
+                                newAllocation.clear();
+                              });
+                            },
+                            icon: const Icon(Icons.add_circle_outline),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        valid
+                            ? 'All allocations total 100%.'
+                            : 'Allocations must total 100%.',
+                        style: TextStyle(
+                          color: valid
+                              ? Theme.of(context).colorScheme.tertiary
+                              : Theme.of(context).colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              bottomNavigationBar: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(pageContext),
+                          child: const Text('Cancel')),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        onPressed: () {
+                          final incomeValue =
+                              double.tryParse(income.text.trim());
+                          if (incomeValue == null ||
+                              !incomeValue.isFinite ||
+                              incomeValue <= 0) {
+                            showAppNotification(pageContext,
+                                'Enter a valid take-home income before saving.');
+                            return;
+                          }
+                          if (!valid) {
+                            showAppNotification(
+                                pageContext, 'Allocations must total 100%.');
+                            return;
+                          }
+                          Navigator.pop(pageContext, true);
+                        },
+                        child: const Text('Save'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    final savedIncome = double.tryParse(income.text.trim());
+    if (ok == true && savedIncome != null) {
+      final fixedPercentages = <MoneyPlanBucket, double>{
+        for (final bucket in fixedBuckets) bucket: values[bucket.label] ?? 0,
+      };
+      final custom = <String, double>{
+        for (final entry in values.entries)
+          if (!fixedBuckets.any((bucket) => bucket.label == entry.key))
+            entry.key: entry.value,
+      };
       final value = MoneyPlanSettings(
-          income: double.parse(income.text),
-          frequency: frequency,
-          percentages: percentages,
-          rollover: 'leave');
+        income: savedIncome,
+        frequency: frequency,
+        percentages: fixedPercentages,
+        customAllocations: custom,
+        rollover: 'leave',
+      );
       await db.saveMoneyPlanSettings(value);
       if (mounted) setState(() => plan = value);
       await refresh();
@@ -484,11 +712,8 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
                         DropdownButtonFormField<MoneyPlanBucket>(
                             value: selectedBucket,
                             decoration: const InputDecoration(
-                                labelText: "Savings category"),
-                            items: [
-                              MoneyPlanBucket.retirement,
-                              MoneyPlanBucket.emergency,
-                            ]
+                                labelText: "Reserve category"),
+                            items: [MoneyPlanBucket.emergency]
                                 .map((bucket) => DropdownMenuItem(
                                     value: bucket, child: Text(bucket.label)))
                                 .toList(),
