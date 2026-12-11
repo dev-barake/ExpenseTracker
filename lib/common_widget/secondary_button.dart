@@ -22,15 +22,16 @@ class SecondaryButton extends StatelessWidget {
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
           elevation: 0,
-          foregroundColor: Colors.white,
-          backgroundColor: TColors.grey60,
-          disabledForegroundColor: Colors.black,
-          disabledBackgroundColor: Colors.grey,
+          foregroundColor: Theme.of(context).colorScheme.onSurface,
+          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          disabledForegroundColor:
+              Theme.of(context).colorScheme.onSurfaceVariant,
+          disabledBackgroundColor:
+              Theme.of(context).colorScheme.surfaceContainerHighest,
           //side: const BorderSide(color: Colors.blue),
           padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 140),
 
-          textStyle: const TextStyle(
-              fontSize: 14, color: Colors.white, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
         ),
