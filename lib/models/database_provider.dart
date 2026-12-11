@@ -31,7 +31,7 @@ class DatabaseProvider with ChangeNotifier {
     if (_database != null) return _database!;
     final path = join(await getDatabasesPath(), 'expense_tc.db');
     _database = await openDatabase(path,
-        version: 5, onCreate: _createDb, onUpgrade: _upgradeDb);
+        version: 9, onCreate: _createDb, onUpgrade: _upgradeDb);
     return _database!;
   }
 
@@ -44,6 +44,8 @@ class DatabaseProvider with ChangeNotifier {
   static const goalContributionsTable = 'goalContributions';
   static const mpesaInboxTable = 'mpesaInbox';
   static const incomeTable = 'incomeTransactions';
+  static const customAllocationsTable = 'moneyPlanAllocations';
+  static const allocationLabelsTable = 'moneyPlanAllocationLabels';
 
   Future<void> _createDb(Database db, int version) async {
     await db.transaction((txn) async {
@@ -68,6 +70,17 @@ class DatabaseProvider with ChangeNotifier {
       await db.execute("ALTER TABLE $savingsTable ADD COLUMN goalId INTEGER");
     }
     if (oldVersion < 5) await _createIncomeTable(db);
+    if (oldVersion < 7) await _createCustomAllocationsTable(db);
+    if (oldVersion < 8) await _createAllocationLabelsTable(db);
+    if (oldVersion < 9 && !await _columnExists(db, moneyPlanTable, 'health')) {
+      await db.execute(
+          "ALTER TABLE $moneyPlanTable ADD COLUMN health REAL NOT NULL DEFAULT 0");
+    }
+    if (oldVersion < 6 &&
+        !await _columnExists(db, mpesaInboxTable, 'message')) {
+      await db.execute(
+          "ALTER TABLE $mpesaInboxTable ADD COLUMN message TEXT NOT NULL DEFAULT ''");
+    }
   }
 
   Future<bool> _columnExists(
@@ -78,7 +91,7 @@ class DatabaseProvider with ChangeNotifier {
 
   Future<void> _createMoneyPlanTables(DatabaseExecutor db) async {
     await db.execute(
-        'CREATE TABLE IF NOT EXISTS $moneyPlanTable(id INTEGER PRIMARY KEY CHECK (id = 1), income REAL NOT NULL, frequency TEXT NOT NULL, mustHaves REAL NOT NULL, retirement REAL NOT NULL, emergency REAL NOT NULL, lifestyle REAL NOT NULL, rollover TEXT NOT NULL DEFAULT \'leave\')');
+        'CREATE TABLE IF NOT EXISTS $moneyPlanTable(id INTEGER PRIMARY KEY CHECK (id = 1), income REAL NOT NULL, frequency TEXT NOT NULL, mustHaves REAL NOT NULL, retirement REAL NOT NULL, emergency REAL NOT NULL, lifestyle REAL NOT NULL, health REAL NOT NULL DEFAULT 0, rollover TEXT NOT NULL DEFAULT \'leave\')');
     await db.execute(
         'CREATE TABLE IF NOT EXISTS $mappingTable(category TEXT PRIMARY KEY, bucket TEXT NOT NULL)');
     await db.execute(
@@ -89,6 +102,18 @@ class DatabaseProvider with ChangeNotifier {
         'CREATE TABLE IF NOT EXISTS $goalContributionsTable(id INTEGER PRIMARY KEY AUTOINCREMENT, goalId INTEGER NOT NULL, amount REAL NOT NULL, date TEXT NOT NULL, description TEXT NOT NULL DEFAULT \'\', FOREIGN KEY(goalId) REFERENCES $goalsTable(id) ON DELETE CASCADE)');
     await _createMpesaInboxTable(db);
     await _createIncomeTable(db);
+    await _createCustomAllocationsTable(db);
+    await _createAllocationLabelsTable(db);
+  }
+
+  Future<void> _createCustomAllocationsTable(DatabaseExecutor db) async {
+    await db.execute(
+        'CREATE TABLE IF NOT EXISTS $customAllocationsTable(name TEXT PRIMARY KEY, percentage REAL NOT NULL)');
+  }
+
+  Future<void> _createAllocationLabelsTable(DatabaseExecutor db) async {
+    await db.execute(
+        'CREATE TABLE IF NOT EXISTS $allocationLabelsTable(bucket TEXT PRIMARY KEY, name TEXT NOT NULL)');
   }
 
   Future<void> _createIncomeTable(DatabaseExecutor db) async {
@@ -98,7 +123,7 @@ class DatabaseProvider with ChangeNotifier {
 
   Future<void> _createMpesaInboxTable(DatabaseExecutor db) async {
     await db.execute(
-        'CREATE TABLE IF NOT EXISTS mpesaInbox(reference TEXT PRIMARY KEY, amount REAL NOT NULL, date TEXT NOT NULL, direction TEXT NOT NULL, sender TEXT NOT NULL, status TEXT NOT NULL DEFAULT "pending", reviewedAt TEXT, allocation TEXT)');
+        "CREATE TABLE IF NOT EXISTS mpesaInbox(reference TEXT PRIMARY KEY, amount REAL NOT NULL, date TEXT NOT NULL, direction TEXT NOT NULL, sender TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', reviewedAt TEXT, allocation TEXT, message TEXT NOT NULL DEFAULT '')");
   }
 
   Future<List<ExpenseCategory>> fetchCategories() async {
@@ -307,10 +332,11 @@ class DatabaseProvider with ChangeNotifier {
       });
 
   static const defaultPercentages = <MoneyPlanBucket, double>{
-    MoneyPlanBucket.mustHaves: 50,
+    MoneyPlanBucket.mustHaves: 45,
     MoneyPlanBucket.retirement: 15,
-    MoneyPlanBucket.emergency: 5,
-    MoneyPlanBucket.lifestyle: 30
+    MoneyPlanBucket.emergency: 10,
+    MoneyPlanBucket.lifestyle: 20,
+    MoneyPlanBucket.health: 10
   };
 
   Future<MoneyPlanSettings?> getMoneyPlanSettings() async {
@@ -323,6 +349,25 @@ class DatabaseProvider with ChangeNotifier {
       return parsed != null && parsed.isFinite ? parsed : 0;
     }
 
+    final labelRows = await db.query(allocationLabelsTable);
+    final allocationLabels = <MoneyPlanBucket, String>{};
+    for (final row in labelRows) {
+      final bucketName = row['bucket']?.toString();
+      final label = row['name']?.toString().trim() ?? '';
+      final matches =
+          MoneyPlanBucket.values.where((bucket) => bucket.name == bucketName);
+      if (matches.isNotEmpty && label.isNotEmpty) {
+        allocationLabels[matches.first] = label;
+      }
+    }
+
+    final customRows = await db.query(customAllocationsTable);
+    final customAllocations = <String, double>{};
+    for (final row in customRows) {
+      final name = row['name']?.toString().trim() ?? '';
+      final percentage = value(row['percentage']);
+      if (name.isNotEmpty) customAllocations[name] = percentage;
+    }
     return MoneyPlanSettings(
         income: value(r['income']),
         frequency: IncomeFrequencyLabel.fromValue(r['frequency']?.toString()),
@@ -330,15 +375,22 @@ class DatabaseProvider with ChangeNotifier {
           MoneyPlanBucket.mustHaves: value(r['mustHaves']),
           MoneyPlanBucket.retirement: value(r['retirement']),
           MoneyPlanBucket.emergency: value(r['emergency']),
-          MoneyPlanBucket.lifestyle: value(r['lifestyle'])
+          MoneyPlanBucket.lifestyle: value(r['lifestyle']),
+          MoneyPlanBucket.health: value(r['health'])
         },
-        rollover: r['rollover']?.toString() ?? 'leave');
+        rollover: r['rollover']?.toString() ?? 'leave',
+        customAllocations: customAllocations,
+        allocationLabels: allocationLabels);
   }
 
   Future<void> saveMoneyPlanSettings(MoneyPlanSettings settings) async {
-    final total = settings.percentages.values.fold<double>(0, (a, b) => a + b);
+    final allPercentages = [
+      ...settings.percentages.values,
+      ...settings.customAllocations.values,
+    ];
+    final total = allPercentages.fold<double>(0, (a, b) => a + b);
     final percentagesAreFinite =
-        settings.percentages.values.every((value) => value.isFinite);
+        allPercentages.every((value) => value.isFinite);
     if (!settings.income.isFinite ||
         settings.income <= 0 ||
         !percentagesAreFinite ||
@@ -358,31 +410,54 @@ class DatabaseProvider with ChangeNotifier {
           'retirement': settings.percentages[MoneyPlanBucket.retirement],
           'emergency': settings.percentages[MoneyPlanBucket.emergency],
           'lifestyle': settings.percentages[MoneyPlanBucket.lifestyle],
+          'health': settings.percentages[MoneyPlanBucket.health],
           'rollover': settings.rollover
         },
         conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.delete(allocationLabelsTable);
+    for (final entry in settings.allocationLabels.entries) {
+      final label = entry.value.trim();
+      if (label.isNotEmpty) {
+        await db.insert(allocationLabelsTable, {
+          'bucket': entry.key.name,
+          'name': label,
+        });
+      }
+    }
+    await db.delete(customAllocationsTable);
+    for (final entry in settings.customAllocations.entries) {
+      await db.insert(customAllocationsTable, {
+        'name': entry.key.trim(),
+        'percentage': entry.value,
+      });
+    }
   }
 
-  Future<Map<String, MoneyPlanBucket>> getCategoryMappings() async {
+  Future<Map<String, String>> getCategoryMappings() async {
     final db = await database;
     final rows = await db.query(mappingTable);
-    final mappings = <String, MoneyPlanBucket>{};
+    final mappings = <String, String>{};
     for (final row in rows) {
       final category = row['category'];
-      final bucketName = row['bucket'];
-      if (category is! String || bucketName is! String) continue;
-      final matches =
-          MoneyPlanBucket.values.where((bucket) => bucket.name == bucketName);
-      if (matches.isNotEmpty) mappings[category] = matches.first;
+      final allocation = row['bucket'];
+      if (category is String && allocation is String && allocation.isNotEmpty) {
+        mappings[category] = allocation;
+      }
     }
     return mappings;
   }
 
-  Future<void> saveCategoryMapping(
-      String category, MoneyPlanBucket bucket) async {
+  Future<void> saveCategoryMapping(String category, String allocation) async {
+    final name = allocation.trim();
+    if (category.trim().isEmpty || name.isEmpty) {
+      throw ArgumentError('Category and allocation are required.');
+    }
     final db = await database;
-    await db.insert(mappingTable, {'category': category, 'bucket': bucket.name},
-        conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      mappingTable,
+      {'category': category.trim(), 'bucket': name},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   Future<void> deleteCategoryMapping(String category) async {
@@ -441,11 +516,78 @@ class DatabaseProvider with ChangeNotifier {
     });
   }
 
-  Future<void> saveMpesaPending(MpesaPendingTransaction transaction) async {
+  Future<bool> saveMpesaPending(MpesaPendingTransaction transaction) async {
     final db = await database;
-    await db.insert(
-        mpesaInboxTable, {...transaction.toMap(), 'status': 'pending'},
-        conflictAlgorithm: ConflictAlgorithm.ignore);
+    return db.transaction((txn) async {
+      final existing = await txn.query(
+        mpesaInboxTable,
+        columns: ['reference', 'message'],
+        where: 'reference = ?',
+        whereArgs: [transaction.reference],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        final storedMessage = existing.first['message']?.toString() ?? '';
+        if (storedMessage.isEmpty && transaction.message.isNotEmpty) {
+          await txn.update(
+            mpesaInboxTable,
+            {'message': transaction.message},
+            where: 'reference = ?',
+            whereArgs: [transaction.reference],
+          );
+        }
+        return false;
+      }
+
+      final reference = transaction.reference;
+      final incomeRows = await txn.query(
+        incomeTable,
+        columns: ['reference'],
+        where: 'reference = ?',
+        whereArgs: [reference],
+        limit: 1,
+      );
+      final expenseRows = await txn.query(
+        eTable,
+        columns: ['id'],
+        where: 'title = ?',
+        whereArgs: ['M-Pesa $reference'],
+        limit: 1,
+      );
+      final savingsRows = await txn.query(
+        savingsTable,
+        columns: ['id'],
+        where: 'description = ?',
+        whereArgs: ['M-Pesa $reference'],
+        limit: 1,
+      );
+      final allocation = incomeRows.isNotEmpty
+          ? 'income'
+          : expenseRows.isNotEmpty
+              ? 'expense'
+              : savingsRows.isNotEmpty
+                  ? 'saving'
+                  : null;
+      final status = allocation ?? 'pending';
+      final rowId = await txn.insert(
+        mpesaInboxTable,
+        {
+          ...transaction.toMap(),
+          'status': status,
+          'allocation': allocation,
+          if (allocation != null)
+            'reviewedAt': DateTime.now().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      return rowId > 0;
+    });
+  }
+
+  Future<List<MpesaPendingTransaction>> getMpesaTransactions() async {
+    final db = await database;
+    final rows = await db.query(mpesaInboxTable, orderBy: 'date DESC');
+    return rows.map(MpesaPendingTransaction.fromMap).toList();
   }
 
   Future<List<MpesaPendingTransaction>> getPendingMpesaTransactions() async {
