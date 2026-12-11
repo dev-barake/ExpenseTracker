@@ -53,7 +53,22 @@ class Categorycard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final canDelete = !icons.containsKey(category.title);
+    final palette = <Color>[
+      scheme.primary,
+      scheme.secondary,
+      scheme.tertiary,
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xffb2e66f)
+          : const Color(0xff4d8f18),
+    ];
+    final paletteIndex = category.title.codeUnits.fold<int>(
+          0,
+          (sum, unit) => sum + unit,
+        ) %
+        palette.length;
+    final accent = palette[paletteIndex];
     final amount = NumberFormat.currency(locale: "en_IN", symbol: "Ksh ")
         .format(category.totalAmount);
     return Card(
@@ -67,8 +82,10 @@ class Categorycard extends StatelessWidget {
           );
         },
         leading: CircleAvatar(
-          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-          child: Icon(category.icon),
+          backgroundColor: accent.withAlpha(
+            Theme.of(context).brightness == Brightness.dark ? 55 : 32,
+          ),
+          child: Icon(category.icon, color: accent),
         ),
         title: Text(category.title),
         subtitle: Text("${category.entries} entries • $amount"),
