@@ -40,7 +40,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final month = DateTime(now.year, now.month);
     final values = await Future.wait<dynamic>([
       db.fetchAllExpenses(),
-      db.getMoneyPlanSettings(),
+      db.getMoneyPlanSettings(month),
       db.getMonthlyIncomeTotal(month),
     ]);
     if (!mounted || request != _loadRequest) return;

@@ -31,7 +31,7 @@ class DatabaseProvider with ChangeNotifier {
     if (_database != null) return _database!;
     final path = join(await getDatabasesPath(), 'expense_tc.db');
     _database = await openDatabase(path,
-        version: 9, onCreate: _createDb, onUpgrade: _upgradeDb);
+        version: 10, onCreate: _createDb, onUpgrade: _upgradeDb);
     return _database!;
   }
 
@@ -76,6 +76,7 @@ class DatabaseProvider with ChangeNotifier {
       await db.execute(
           "ALTER TABLE $moneyPlanTable ADD COLUMN health REAL NOT NULL DEFAULT 0");
     }
+    if (oldVersion < 10) await _migrateMoneyPlansToMonthly(db);
     if (oldVersion < 6 &&
         !await _columnExists(db, mpesaInboxTable, 'message')) {
       await db.execute(
@@ -91,7 +92,7 @@ class DatabaseProvider with ChangeNotifier {
 
   Future<void> _createMoneyPlanTables(DatabaseExecutor db) async {
     await db.execute(
-        'CREATE TABLE IF NOT EXISTS $moneyPlanTable(id INTEGER PRIMARY KEY CHECK (id = 1), income REAL NOT NULL, frequency TEXT NOT NULL, mustHaves REAL NOT NULL, retirement REAL NOT NULL, emergency REAL NOT NULL, lifestyle REAL NOT NULL, health REAL NOT NULL DEFAULT 0, rollover TEXT NOT NULL DEFAULT \'leave\')');
+        'CREATE TABLE IF NOT EXISTS $moneyPlanTable(month TEXT PRIMARY KEY, income REAL NOT NULL, frequency TEXT NOT NULL, mustHaves REAL NOT NULL, retirement REAL NOT NULL, emergency REAL NOT NULL, lifestyle REAL NOT NULL, health REAL NOT NULL DEFAULT 0, rollover TEXT NOT NULL DEFAULT \'leave\')');
     await db.execute(
         'CREATE TABLE IF NOT EXISTS $mappingTable(category TEXT PRIMARY KEY, bucket TEXT NOT NULL)');
     await db.execute(
@@ -105,6 +106,23 @@ class DatabaseProvider with ChangeNotifier {
     await _createCustomAllocationsTable(db);
     await _createAllocationLabelsTable(db);
   }
+
+  Future<void> _migrateMoneyPlansToMonthly(Database db) async {
+    final columns = await db.rawQuery("PRAGMA table_info($moneyPlanTable)");
+    if (!columns.any((row) => row['name'] == 'id')) return;
+    final legacyTable = "${moneyPlanTable}_legacy";
+    await db.execute("ALTER TABLE $moneyPlanTable RENAME TO $legacyTable");
+    await db.execute(
+        "CREATE TABLE $moneyPlanTable(month TEXT PRIMARY KEY, income REAL NOT NULL, frequency TEXT NOT NULL, mustHaves REAL NOT NULL, retirement REAL NOT NULL, emergency REAL NOT NULL, lifestyle REAL NOT NULL, health REAL NOT NULL DEFAULT 0, rollover TEXT NOT NULL DEFAULT 'leave')");
+    final currentMonth = _monthKey(DateTime.now());
+    await db.execute(
+        "INSERT INTO $moneyPlanTable(month, income, frequency, mustHaves, retirement, emergency, lifestyle, health, rollover) SELECT ?, income, frequency, mustHaves, retirement, emergency, lifestyle, health, rollover FROM $legacyTable",
+        [currentMonth]);
+    await db.execute("DROP TABLE $legacyTable");
+  }
+
+  String _monthKey(DateTime month) =>
+      "${month.year.toString().padLeft(4, '0')}-${month.month.toString().padLeft(2, '0')}";
 
   Future<void> _createCustomAllocationsTable(DatabaseExecutor db) async {
     await db.execute(
@@ -339,9 +357,10 @@ class DatabaseProvider with ChangeNotifier {
     MoneyPlanBucket.health: 10
   };
 
-  Future<MoneyPlanSettings?> getMoneyPlanSettings() async {
+  Future<MoneyPlanSettings?> getMoneyPlanSettings(DateTime month) async {
     final db = await database;
-    final rows = await db.query(moneyPlanTable, where: 'id = 1');
+    final rows = await db.query(moneyPlanTable,
+        where: 'month = ?', whereArgs: [_monthKey(month)]);
     if (rows.isEmpty) return null;
     final r = rows.first;
     double value(Object? raw) {
@@ -383,7 +402,8 @@ class DatabaseProvider with ChangeNotifier {
         allocationLabels: allocationLabels);
   }
 
-  Future<void> saveMoneyPlanSettings(MoneyPlanSettings settings) async {
+  Future<void> saveMoneyPlanSettings(
+      MoneyPlanSettings settings, DateTime month) async {
     final allPercentages = [
       ...settings.percentages.values,
       ...settings.customAllocations.values,
@@ -403,7 +423,7 @@ class DatabaseProvider with ChangeNotifier {
     await db.insert(
         moneyPlanTable,
         {
-          'id': 1,
+          'month': _monthKey(month),
           'income': settings.income,
           'frequency': settings.frequency.value,
           'mustHaves': settings.percentages[MoneyPlanBucket.mustHaves],

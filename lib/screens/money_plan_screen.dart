@@ -40,7 +40,7 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
   }
 
   Future<void> load() async {
-    final value = await db.getMoneyPlanSettings();
+    final value = await db.getMoneyPlanSettings(month);
     if (!mounted) return;
     setState(() {
       plan = value;
@@ -206,6 +206,8 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
 
   Widget setup() {
     return ListView(padding: const EdgeInsets.all(20), children: [
+      monthSelector(),
+      const SizedBox(height: 12),
       Card(
           child: Padding(
               padding: const EdgeInsets.all(24),
@@ -307,7 +309,7 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
         IconButton(
             onPressed: () async {
               setState(() => month = DateTime(month.year, month.month - 1));
-              await refresh();
+              await load();
             },
             icon: const Icon(Icons.chevron_left)),
         Text(DateFormat('MMMM yyyy').format(month),
@@ -317,7 +319,7 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
               final now = DateTime.now();
               if (month.year == now.year && month.month == now.month) return;
               setState(() => month = DateTime(month.year, month.month + 1));
-              await refresh();
+              await load();
             },
             icon: const Icon(Icons.chevron_right))
       ]);
@@ -686,7 +688,7 @@ class _MoneyPlanScreenState extends State<MoneyPlanScreen> {
         customAllocations: custom,
         rollover: 'leave',
       );
-      await db.saveMoneyPlanSettings(value);
+      await db.saveMoneyPlanSettings(value, month);
       if (mounted) setState(() => plan = value);
       await refresh();
     }

@@ -3,12 +3,15 @@ package com.example.expense_tracker_app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.provider.Telephony
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 class MpesaSmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -16,7 +19,8 @@ class MpesaSmsReceiver : BroadcastReceiver() {
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         val body = messages.joinToString(" ") { it.messageBody ?: "" }
         val sender = messages.firstOrNull()?.originatingAddress ?: "Safaricom"
-        parse(body, sender, System.currentTimeMillis())?.let { addPending(context, it) }
+        val timestamp = messages.firstOrNull()?.timestampMillis ?: System.currentTimeMillis()
+        parse(body, sender, timestamp)?.let { addPending(context, it) }
     }
 
     companion object {
@@ -25,27 +29,105 @@ class MpesaSmsReceiver : BroadcastReceiver() {
         private const val PROCESSED = "processed"
         private val amountRegex = Regex("(?i)(?:Ksh|KES)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)")
         private val referenceRegex = Regex("\\b[A-Z][A-Z0-9]{8,11}\\b")
+        private val receivedMoneyPattern = Regex(
+            "(?i)\\b(?:you|i)\\s+(?:(?:have|has)\\s+|['’]ve\\s+)?" +
+                "received\\b|\\breceived\\s+money\\b|\\bcredited\\b|\\bdeposit(?:ed)?\\b"
+        )
+        private val sentMoneyPattern = Regex(
+            "(?i)\\b(?:you\\s+)?(?:have\\s+)?sent\\b|\\bsent\\s+to\\b|" +
+                "\\bpaid\\s+to\\b|\\b(?:buy|bought)\\s+goods\\b|\\bpaybill\\b|" +
+                "\\b(?:withdraw|withdrew|airtime|transferred|transfer)\\b|" +
+                "\\bpayment\\s+to\\b"
+        )
+        private val balanceInquiryPatterns = listOf(
+            Regex(
+                "(?i)^\\s*(?:dear\\s+)?(?:customer[, :]\\s*)?your\\s+" +
+                    "(?:(?:m[- ]?pesa|mpesa)\\s+)?(?:account\\s+)?balance\\s*" +
+                    "(?:is\\b|was\\b|as\\s+at\\b|on\\b|:)"
+            ),
+            Regex(
+                "(?i)^\\s*(?:(?:m[- ]?pesa|mpesa)\\s+)?(?:account\\s+)?" +
+                    "balance\\s*(?:is\\b|was\\b|as\\s+at\\b|on\\b|:)"
+            ),
+            Regex(
+                "(?i)\\b(?:balance\\s+(?:enquiry|inquiry|check|request|query)|" +
+                    "(?:enquiry|inquiry|check|request)\\s+(?:for|of)\\s+" +
+                    "(?:your\\s+)?(?:(?:m[- ]?pesa|mpesa)\\s+)?" +
+                    "(?:account\\s+)?balance)\\b"
+            )
+        )
         private val nonReferenceWords = setOf(
             "CONFIRMED", "TRANSACTION", "SAFARICOM", "MPESA", "M-PESA", "ACCOUNT", "COMPLETED", "SUCCESSFUL", "PAYMENT", "RECEIVED", "SENT"
         )
 
         fun parse(body: String, sender: String, timestamp: Long): JSONObject? {
             if (!Regex("(?i)m[- ]?pesa|safaricom").containsMatchIn(body)) return null
+            if (balanceInquiryPatterns.any { it.containsMatchIn(body) }) return null
+            val direction = when { receivedMoneyPattern.containsMatchIn(body) -> "received"; sentMoneyPattern.containsMatchIn(body) -> "sent"; else -> return null }
             val amountMatch = amountRegex.find(body) ?: return null
             val amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
             val reference = findReference(body, amountMatch.range.first) ?: return null
-            val direction = when {
-                Regex("(?i)received|credited|deposit").containsMatchIn(body) -> "received"
-                Regex("(?i)sent|paid|buy goods|paybill|withdraw|airtime").containsMatchIn(body) -> "sent"
-                else -> "unknown"
-            }
             val json = JSONObject()
             json.put("reference", reference)
             json.put("amount", amount)
-            json.put("date", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(Date(timestamp)))
+            val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+            dateFormat.timeZone = TimeZone.getTimeZone("UTC")
+            json.put("date", dateFormat.format(Date(timestamp)))
             json.put("direction", direction)
             json.put("sender", sender)
+            json.put("message", body)
             return json
+        }
+
+        fun history(context: Context, months: Int): List<Map<String, Any>> {
+            require(months in 1..60) { "History range must be between 1 and 60 months." }
+            val cutoff = Calendar.getInstance().apply {
+                add(Calendar.MONTH, -months)
+            }.timeInMillis
+            val results = linkedMapOf<String, Map<String, Any>>()
+            val projection = arrayOf(
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE
+            )
+
+            val cursor = context.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                projection,
+                "${Telephony.Sms.DATE} >= ?",
+                arrayOf(cutoff.toString()),
+                "${Telephony.Sms.DATE} DESC"
+            ) ?: throw IllegalStateException("Could not read SMS history.")
+
+            cursor.use { smsCursor: Cursor ->
+                val addressColumn = smsCursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                val bodyColumn = smsCursor.getColumnIndex(Telephony.Sms.BODY)
+                val dateColumn = smsCursor.getColumnIndex(Telephony.Sms.DATE)
+
+                while (smsCursor.moveToNext()) {
+                    if (bodyColumn < 0 || dateColumn < 0) continue
+                    val body = smsCursor.getString(bodyColumn) ?: continue
+                    val sender = if (addressColumn >= 0) {
+                        smsCursor.getString(addressColumn) ?: "Safaricom"
+                    } else {
+                        "Safaricom"
+                    }
+                    val timestamp = smsCursor.getLong(dateColumn)
+                    val parsed = parse(body, sender, timestamp) ?: continue
+                    val reference = parsed.optString("reference")
+                    if (reference.isNotBlank()) {
+                        results[reference] = mapOf(
+                            "reference" to reference,
+                            "amount" to parsed.getDouble("amount"),
+                            "date" to parsed.getString("date"),
+                            "direction" to parsed.optString("direction", "unknown"),
+                            "sender" to parsed.optString("sender", "Safaricom"),
+                            "message" to parsed.optString("message")
+                        )
+                    }
+                }
+            }
+            return results.values.toList()
         }
 
         private fun findReference(body: String, amountStart: Int): String? {
@@ -81,7 +163,8 @@ class MpesaSmsReceiver : BroadcastReceiver() {
                             "amount" to item.getDouble("amount"),
                             "date" to item.getString("date"),
                             "direction" to item.optString("direction", "unknown"),
-                            "sender" to item.optString("sender", "Safaricom")
+                            "sender" to item.optString("sender", "Safaricom"),
+                            "message" to item.optString("message")
                         )
                     )
                 } catch (_: Exception) {

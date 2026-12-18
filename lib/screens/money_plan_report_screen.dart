@@ -26,8 +26,8 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
   bool get hasMonthlyRecords =>
       expenses != 0 || mpesaIncome != 0 || savings.isNotEmpty;
 
-  double get reportMonthlyIncome =>
-      hasMonthlyRecords ? (plan?.monthlyIncome ?? 0) + mpesaIncome : 0;
+  double? get reportMonthlyIncome =>
+      plan == null ? null : plan!.monthlyIncome + mpesaIncome;
 
   @override
   void initState() {
@@ -36,7 +36,7 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
   }
 
   Future<void> load() async {
-    final value = await db.getMoneyPlanSettings();
+    final value = await db.getMoneyPlanSettings(month);
     if (!mounted) return;
     setState(() => plan = value);
     await refresh();
@@ -65,37 +65,13 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
     if (mounted) {
       setState(() => month = DateTime(month.year, month.month + offset));
     }
-    await refresh();
+    await load();
   }
 
   @override
   Widget build(BuildContext context) {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    if (plan == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Monthly report')),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Set up your money plan to view reports.',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Back to money plan'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
     }
 
     final actualSavings = savings.fold<double>(0, (s, e) => s + e.amount);
@@ -130,7 +106,7 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Text(
-                  'No income, expenses, or savings were recorded for $monthLabel.',
+                  'No expenses, actual income, or savings were recorded for $monthLabel.',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -147,18 +123,32 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
                   row('Actual savings', actualSavings),
                   row(
                     'Unspent balance',
-                    reportMonthlyIncome - expenses - actualSavings,
+                    reportMonthlyIncome == null
+                        ? null
+                        : reportMonthlyIncome! - expenses - actualSavings,
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 24),
-          const Text(
-            'Savings targets',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          reportSaving(MoneyPlanBucket.emergency),
+          if (plan == null)
+            Card(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: const Padding(
+                padding: EdgeInsets.all(18),
+                child: Text(
+                  'No plan was created for this month. Monthly income and targets are unavailable; expense totals are still shown.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          if (plan != null) ...[
+            const Text(
+              'Savings targets',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            reportSaving(MoneyPlanBucket.emergency),
+          ],
           const SizedBox(height: 12),
           Text(
             'This report distinguishes actual contributions from unspent money.',
@@ -170,7 +160,7 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
     );
   }
 
-  Widget row(String label, double value) => Padding(
+  Widget row(String label, double? value) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Row(
           children: [
@@ -178,7 +168,7 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
             Expanded(
               flex: 4,
               child: Text(
-                money.format(value),
+                value == null ? '' : money.format(value),
                 textAlign: TextAlign.left,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -190,7 +180,8 @@ class _MoneyPlanReportScreenState extends State<MoneyPlanReportScreen> {
       );
 
   Widget reportSaving(MoneyPlanBucket bucket) {
-    final target = reportMonthlyIncome * (plan!.percentages[bucket] ?? 0) / 100;
+    final target =
+        reportMonthlyIncome! * (plan!.percentages[bucket] ?? 0) / 100;
     final actual = savings
         .where((e) => e.bucket == bucket)
         .fold<double>(0, (s, e) => s + e.amount);

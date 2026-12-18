@@ -24,7 +24,8 @@ class _MoneyPlanMappingScreenState extends State<MoneyPlanMappingScreen> {
   Future<void> load() async {
     await db.fetchCategories();
     final value = await db.getCategoryMappings();
-    final plan = await db.getMoneyPlanSettings();
+    final plan = await db.getMoneyPlanSettings(
+        DateTime(DateTime.now().year, DateTime.now().month));
     if (mounted)
       setState(() {
         mappings = value;

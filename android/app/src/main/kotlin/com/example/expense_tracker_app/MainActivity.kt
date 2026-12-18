@@ -19,12 +19,24 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isSupported" -> result.success(true)
-                "hasPermission" -> result.success(ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED)
-                "requestPermission" -> {
-                    if (ContextCompat.checkSelfPermission(
-                            this, Manifest.permission.RECEIVE_SMS
+                "hasPermission" -> result.success(
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.RECEIVE_SMS
+                    ) == PackageManager.PERMISSION_GRANTED &&
+                        ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.READ_SMS
                         ) == PackageManager.PERMISSION_GRANTED
-                    ) {
+                )
+                "requestPermission" -> {
+                    val hasReceivePermission = ContextCompat.checkSelfPermission(
+                        this, Manifest.permission.RECEIVE_SMS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val hasReadPermission = ContextCompat.checkSelfPermission(
+                        this, Manifest.permission.READ_SMS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasReceivePermission && hasReadPermission) {
                         result.success(true)
                     } else if (pendingPermissionResult != null) {
                         result.error("PERMISSION_REQUEST_IN_PROGRESS",
@@ -42,6 +54,42 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "getPendingTransactions" -> result.success(MpesaSmsReceiver.pending(this))
+                "getHistoricalTransactions" -> {
+                    val months = call.argument<Int>("months")
+                    if (months == null || months !in 1..60) {
+                        result.error(
+                            "INVALID_HISTORY_RANGE",
+                            "History range must be between 1 and 60 months.",
+                            null
+                        )
+                    } else if (ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.READ_SMS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        result.error(
+                            "SMS_READ_PERMISSION_DENIED",
+                            "SMS access is required to sync message history.",
+                            null
+                        )
+                    } else {
+                        Thread {
+                            try {
+                                val transactions =
+                                    MpesaSmsReceiver.history(this, months)
+                                runOnUiThread { result.success(transactions) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "HISTORY_SYNC_FAILED",
+                                        error.message ?: "Could not sync SMS history.",
+                                        null
+                                    )
+                                }
+                            }
+                        }.start()
+                    }
+                }
                 "markProcessed" -> {
                     MpesaSmsReceiver.markProcessed(this, call.argument<String>("reference") ?: "")
                     result.success(null)
